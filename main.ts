@@ -35,7 +35,7 @@ const BASIC = [
   // L
   { cp: [0, 2, 6, 3, 4, 1, 5, 7], co: [0, 1, 2, 0, 0, 2, 1, 0], ep: [0, 1, 10, 3, 4, 5, 9, 7, 8, 2, 6, 11], eo: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
   // B
-  { cp: [0, 1, 3, 6, 4, 5, 2, 7], co: [0, 0, 1, 2, 0, 0, 2, 1], ep: [0, 1, 2, 11, 4, 5, 6, 10, 8, 9, 3, 7], eo: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1] },
+  { cp: [0, 1, 3, 7, 4, 5, 2, 6], co: [0, 0, 1, 2, 0, 0, 2, 1], ep: [0, 1, 2, 11, 4, 5, 6, 10, 8, 9, 3, 7], eo: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1] },
 ];
 
 function multiplyInto(a, b, out) {
@@ -426,7 +426,7 @@ function phase2Coords(cube) {
   return {
     cp: permRank(cube.cp, 8),
     ep: permRank(cube.ep.slice(0, 8), 8),
-    sp: slicePermOf(cube),
+    sp: slicePermOf(cube.ep),
   };
 }
 function phase2Heuristic(c) {
@@ -442,15 +442,16 @@ function searchView(cube, bestLen) {
   let bestTotal = bestLen;
   for (let d1 = lb1; d1 < bestTotal && d1 <= 24; d1++) {
     p1Found = [];
-    p1Found.cap = 240;
+    p1Found.cap = 600;
     dfsPhase1(twist0, flip0, slice0, d1, -1, -1, 0);
     if (budget.p1 > budget.p1Cap) break;
     for (const p1 of p1Found) {
+      const l1 = p1.length;
       const mid = applyMoves(cube, p1);
       const c2 = phase2Coords(mid);
       const lb2 = phase2Heuristic(c2);
-      if (d1 + lb2 >= bestTotal) continue;
-      for (let d2 = lb2; d1 + d2 < bestTotal && d2 <= 26; d2++) {
+      if (l1 + lb2 >= bestTotal) continue;
+      for (let d2 = lb2; l1 + d2 < bestTotal && d2 <= 26; d2++) {
         p2Solution = null;
         const ok = dfsPhase2(
           c2.cp, c2.ep, c2.sp, d2,
@@ -464,7 +465,7 @@ function searchView(cube, bestLen) {
         }
       }
       if (budget.p2 > budget.p2Cap) break;
-      if (bestTotal <= 15) break;
+      if (bestTotal <= 14) break;
     }
     if (budget.p2 > budget.p2Cap) break;
   }
@@ -473,21 +474,27 @@ function searchView(cube, bestLen) {
 
 function solveCube(cube) {
   budget.p1 = 0; budget.p2 = 0;
-  budget.p1Cap = 2500000;
-  budget.p2Cap = 9000000;
-  let best = searchView(cube, 28);
-  if (!best) return null;
-  if (best.length > 15) {
-    // A second view: solve the inverse cube, then invert the move list.
-    const inv = invertCube(cube);
-    const invBest = searchView(inv, best.length);
-    if (invBest) {
-      const mapped = invBest.map(invertMove).reverse();
-      if (mapped.length < best.length) best = mapped;
+  budget.p1Cap = 3000000;
+  budget.p2Cap = 10000000;
+  // Two views: the cube itself, and its inverse (solving the inverse and
+  // inverting the move list often decomposes shorter). Colour-relabel views
+  // on other axes were tried and did not improve any practice cube, so they
+  // are not used.
+  const views = [{ c: cube, inv: false }, { c: invertCube(cube), inv: true }];
+  let best = null;
+  for (const v of views) {
+    if (best && best.length <= 14) break;
+    const found = searchView(v.c, best ? best.length : 28);
+    if (found) {
+      const mapped = v.inv ? found.map(invertMove).reverse() : found;
+      // Replay verification on the original cube: never emit an answer
+      // that does not provably solve it.
+      if ((!best || mapped.length < best.length) && isSolved(applyMoves(cube, mapped))) {
+        best = mapped;
+      }
     }
+    if (budget.p1 > budget.p1Cap || budget.p2 > budget.p2Cap) break;
   }
-  // Replay verification: never emit an unverified answer.
-  if (!isSolved(applyMoves(cube, best))) return null;
   return best;
 }
 
